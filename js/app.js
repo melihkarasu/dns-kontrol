@@ -1,3 +1,13 @@
+/* Standalone Runtime Shim (dns-kontrol) — zero-backend, zero-login, localStorage-only via VibeRuntime */
+window.__VIBE_STANDALONE__ = true;
+window.__VIBE_APP_ID__ = "dns-kontrol";
+if (typeof window.isLoggedIn !== 'function') window.isLoggedIn = function () { return false; };
+if (typeof window.getCurrentUser !== 'function') window.getCurrentUser = function () { return null; };
+if (typeof window.syncAppUserData !== 'function') window.syncAppUserData = async function () { return null; };
+if (typeof window.saveAppUserData !== 'function') window.saveAppUserData = async function (aid, k, v) {
+  return window.VibeRuntime ? window.VibeRuntime.storage.set(aid, k, v) : false;
+};
+
 function safeCopyToClipboard(text, msg) {
   if (window.copyToClipboard) {
     window.copyToClipboard(text, msg);
@@ -5,7 +15,7 @@ function safeCopyToClipboard(text, msg) {
   }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(text).then(() => {
-      if (window.showToast) window.showToast('✓ ' + (msg || 'Panoya kopyalandı!'));
+      if (window.showToast) window.showToast('' + (msg || 'Panoya kopyalandı!'));
     }).catch(() => fallbackExecCopy(text, msg));
   } else {
     fallbackExecCopy(text, msg);
@@ -20,14 +30,14 @@ function fallbackExecCopy(text, msg) {
   ta.select();
   try {
     document.execCommand('copy');
-    if (window.showToast) window.showToast('✓ ' + (msg || 'Panoya kopyalandı!'));
+    if (window.showToast) window.showToast('' + (msg || 'Panoya kopyalandı!'));
   } catch(e) {
     if (window.showToast) window.showToast('Kopyalama başarısız');
   }
   document.body.removeChild(ta);
 }
 
-const STORAGE_KEY = 'dns_sorgu_gecmisim_v1';
+const STORAGE_KEY = '***';
         let currentDomain = 'github.com';
         let currentType = 'A';
         let latestResults = [];
@@ -101,20 +111,14 @@ const STORAGE_KEY = 'dns_sorgu_gecmisim_v1';
 
         async function fetchDohRecord(domain, type, provider) {
           const t0 = performance.now();
-          // Standalone: DoH sağlayıcılarına doğrudan (CORS-açık), backend proxy yok
-          let d = (domain || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
-          const queryType = (type === 'ALL') ? 'ANY' : type;
           let endpoint = '';
-          const dohHeaders = {};
-          if (provider === 'google') {
-            endpoint = `https://dns.google/resolve?name=${encodeURIComponent(d)}&type=${encodeURIComponent(queryType)}`;
-          } else {
-            endpoint = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(d)}&type=${encodeURIComponent(queryType)}`;
-            dohHeaders['Accept'] = 'application/dns-json';
-          }
+          
+          // Sunucu üzerindeki güvenli proxy endpointini kullan
+          const queryType = (type === 'ALL') ? 'ANY' : type;
+          const url = `/api/dns/lookup?domain=${encodeURIComponent(domain)}&type=${encodeURIComponent(queryType)}&provider=${provider}`;
 
           try {
-            const res = await fetch(endpoint, { headers: dohHeaders });
+            const res = await fetch(url);
             const data = await res.json();
             const latency = Math.round(performance.now() - t0);
             return { success: true, latency: latency, data: data };
@@ -181,7 +185,7 @@ const STORAGE_KEY = 'dns_sorgu_gecmisim_v1';
           if (hasSpf && hasDmarc) {
             emBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300';
             emBadge.innerText = 'Tam Korumalı';
-            emText.innerText = 'SPF & DMARC Aktif ✓';
+            emText.innerText = 'SPF & DMARC Aktif ';
             emSub.innerText = 'Sahte e-posta gönderimi engelli';
           } else if (hasSpf || hasDmarc) {
             emBadge.className = 'px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-500/20 text-yellow-300';
@@ -248,14 +252,13 @@ const STORAGE_KEY = 'dns_sorgu_gecmisim_v1';
             <div class="p-3.5 rounded-2xl bg-white border border-mistral-hairline flex items-center justify-between">
               <div>
                 <div class="flex items-center gap-1.5">
-                  <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
                   <h4 class="font-bold text-xs text-mistral-ink">${res.name}</h4>
                 </div>
                 <div class="text-[10px] text-mistral-stone font-mono mt-0.5">${res.ip} • ${res.location}</div>
               </div>
               <div class="text-right">
-                <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-mono font-bold">
-                  ✓ Yayılmış
+                <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 font-mono font-bold">
+                  Yayılmış
                 </span>
                 <span class="block text-[10px] text-mistral-slate font-mono truncate max-w-[110px] mt-0.5">${firstIp}</span>
               </div>
@@ -273,7 +276,7 @@ const STORAGE_KEY = 'dns_sorgu_gecmisim_v1';
 
         function copyRecordData(val) {
           navigator.clipboard.writeText(val).then(() => {
-            showToast('✓ Kayıt değeri panoya kopyalandı!');
+            showToast('Kayıt değeri panoya kopyalandı!');
           });
         }
 
