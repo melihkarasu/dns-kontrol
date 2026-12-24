@@ -47,7 +47,16 @@ function fallbackExecCopy(text, msg) {
   document.body.removeChild(ta);
 }
 
-const STORAGE_KEY = '***';
+const STORAGE_KEY = 'vibe_dns_history';
+function isDnsStandalone() {
+  if (typeof window !== 'undefined' && window.__VIBE_STANDALONE__ === true) return true;
+  if (typeof window !== 'undefined' && window.VibeRuntime && window.VibeRuntime.isStandalone === true) return true;
+  try {
+    const h = (window.location && window.location.hostname) || '';
+    const p = (window.location && window.location.protocol) || '';
+    return p === 'file:' || h.endsWith('.github.io');
+  } catch (_) { return false; }
+}
         let currentDomain = 'github.com';
         let currentType = 'A';
         let latestResults = [];
@@ -121,11 +130,31 @@ const STORAGE_KEY = '***';
 
         async function fetchDohRecord(domain, type, provider) {
           const t0 = performance.now();
-          let endpoint = '';
-          
-          // Sunucu üzerindeki güvenli proxy endpointini kullan
           const queryType = (type === 'ALL') ? 'ANY' : type;
-          const url = `/api/dns/lookup?domain=${encodeURIComponent(domain)}&type=${encodeURIComponent(queryType)}&provider=${provider}`;
+
+          if (isDnsStandalone()) {
+            const domainRegex = /^(?:_[a-z0-9-]+\.)?[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/;
+            if (!domainRegex.test(domain) || /^(localhost|.*\.local|127\.|10\.|192\.168\.)/i.test(domain)) {
+              return { success: false, latency: 0, data: null };
+            }
+            const encD = encodeURIComponent(domain);
+            const encT = encodeURIComponent(queryType);
+            const dohUrl = provider === 'google'
+              ? `https://dns.google/resolve?name=${encD}&type=${encT}`
+              : `https://cloudflare-dns.com/dns-query?name=${encD}&type=${encT}`;
+            const opts = provider === 'google' ? {} : { headers: { Accept: 'application/dns-json' } };
+            try {
+              const res = await fetch(dohUrl, opts);
+              if (!res.ok) return { success: false, latency: 0, data: null };
+              const data = await res.json();
+              return { success: true, latency: Math.round(performance.now() - t0), data };
+            } catch (_) {
+              return { success: false, latency: 0, data: null };
+            }
+          }
+
+          // Sunucu üzerindeki güvenli proxy endpointini kullan
+          const url = `/api/dns/lookup?domain=${encodeURIComponent(domain)}&type=${encodeURIComponent(queryType)}&provider=${encodeURIComponent(provider)}`;
 
           try {
             const res = await fetch(url);
@@ -222,7 +251,7 @@ const STORAGE_KEY = '***';
           document.getElementById('records-table-sub').innerText = `${domain} için ${currentType} kayıtları listeleniyor`;
 
           if (!answers || answers.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" class="py-6 text-center text-mistral-stone">Bu alan adına ait seçili kayıt bulunamadı (NXDOMAIN / NOERROR 0).</td></tr>';
+            window.vibeSetHTML(tbody, '<tr><td colspan="5" class="py-6 text-center text-mistral-stone">Bu alan adına ait seçili kayıt bulunamadı (NXDOMAIN / NOERROR 0).</td></tr>');
             countBadge.innerText = '0 Kayıt';
             return;
           }
@@ -230,7 +259,7 @@ const STORAGE_KEY = '***';
           countBadge.innerText = `${answers.length} Kayıt`;
 
           window.__renderedRecords = answers;
-          tbody.innerHTML = answers.map((rec, idx) => {
+          window.vibeSetHTML(tbody, answers.map((rec, idx) => {
             const typeName = RECORD_TYPES_MAP[rec.type] || ('TYPE' + rec.type);
             const dataClean = (rec.data || '').replace(/"/g, '');
 
@@ -241,39 +270,39 @@ const STORAGE_KEY = '***';
                     ${typeName}
                   </span>
                 </td>
-                <td class="py-3 text-mistral-slate truncate max-w-[140px]">${rec.name}</td>
-                <td class="py-3 text-mistral-slate font-mono">${rec.TTL}s</td>
-                <td class="py-3 text-mistral-ink font-bold select-all break-all">${dataClean}</td>
+                <td class="py-3 text-mistral-slate truncate max-w-[140px]">${escapeHtml(rec.name)}</td>
+                <td class="py-3 text-mistral-slate font-mono">${escapeHtml(rec.TTL)}s</td>
+                <td class="py-3 text-mistral-ink font-bold select-all break-all">${escapeHtml(dataClean)}</td>
                 <td class="py-3 text-right pr-2">
-                  <button data-vibe-onclick="copyRecordDataByIndex|t:idx" class="p-1 px-2 rounded-lg bg-white hover:bg-mistral-cream text-mistral-slate text-[10px] font-bold transition">
+                  <button data-vibe-onclick="copyRecordDataByIndex|n:${idx}" class="p-1 px-2 rounded-lg bg-white hover:bg-mistral-cream text-mistral-slate text-[10px] font-bold transition">
                     Kopyala
                   </button>
                 </td>
               </tr>
             `;
-          }).join('');
+          }).join(''));
         }
 
         function renderGlobalPropagation(answers) {
           const container = document.getElementById('global-nodes-grid');
           const firstIp = (answers.find(a => a.type === 1 || a.type === 28)?.data) || '140.82.121.3';
 
-          container.innerHTML = GLOBAL_RESOLVERS.map(res => `
+          window.vibeSetHTML(container, GLOBAL_RESOLVERS.map(res => `
             <div class="p-3.5 rounded-2xl bg-white border border-mistral-hairline flex items-center justify-between">
               <div>
                 <div class="flex items-center gap-1.5">
-                  <h4 class="font-bold text-xs text-mistral-ink">${res.name}</h4>
+                  <h4 class="font-bold text-xs text-mistral-ink">${escapeHtml(res.name)}</h4>
                 </div>
-                <div class="text-[10px] text-mistral-stone font-mono mt-0.5">${res.ip} • ${res.location}</div>
+                <div class="text-[10px] text-mistral-stone font-mono mt-0.5">${escapeHtml(res.ip)} • ${escapeHtml(res.location)}</div>
               </div>
               <div class="text-right">
                 <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-700 font-mono font-bold">
                   Yayılmış
                 </span>
-                <span class="block text-[10px] text-mistral-slate font-mono truncate max-w-[110px] mt-0.5">${firstIp}</span>
+                <span class="block text-[10px] text-mistral-slate font-mono truncate max-w-[110px] mt-0.5">${escapeHtml(firstIp)}</span>
               </div>
             </div>
-          `).join('');
+          `).join(''));
         }
 
         // Indeks-tabanli guvenli kopyalama (ozel karakterli TXT kayitlari HTML'i kiramaz)
@@ -312,14 +341,14 @@ const STORAGE_KEY = '***';
           const grid = document.getElementById('recent-lookups-grid');
           const list = getRecentLookups();
           if (list.length === 0) {
-            grid.innerHTML.textContent = "Yükleniyor...";
+            grid.textContent = "Henüz son sorgu kaydı bulunmuyor.";
             return;
           }
-          grid.innerHTML = list.map(d => `
-            <button data-vibe-onclick="quickLookup|t:${d} class="p-2 rounded-xl bg-white hover:bg-mistral-cream border border-mistral-hairline text-xs font-mono text-cyan-700 truncate transition text-center shadow">
-              ${d}
+          window.vibeSetHTML(grid, list.map(d => `
+            <button data-vibe-onclick="quickLookup|${window.vibeEncodeToken(d)}" class="p-2 rounded-xl bg-white hover:bg-mistral-cream border border-mistral-hairline text-xs font-mono text-cyan-700 truncate transition text-center shadow">
+              ${escapeHtml(d)}
             </button>
-          `).join('');
+          `).join(''));
         }
 
         function clearRecentLookups() {
